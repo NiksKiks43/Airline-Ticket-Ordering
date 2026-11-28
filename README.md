@@ -1,6 +1,6 @@
 # Airline Ticket Ordering System
 
-A desktop ticket-ordering app built in Python with Tkinter as a team project for T1012L Computer Programming Concepts 2. A user picks domestic flight destinations, enters passenger details, and the app totals the order and saves a numbered receipt.
+A desktop ticket-ordering app built in Python with Tkinter as a  project for T1012L Computer Programming Concepts 2. A user picks domestic flight destinations, enters passenger details, and the app totals the order and saves a numbered receipt.
 
 > School project for learning purposes. Not affiliated with any airline.
 
@@ -35,11 +35,9 @@ A desktop ticket-ordering app built in Python with Tkinter as a team project for
 <img width="1001" height="828" alt="Airline Ticket Ordering app window" src="https://github.com/user-attachments/assets/c503b897-08ee-4bb6-83b9-d15cee531f54" />
 
 ## Presentation
+[Cebu Pacific Simple Order Entry System.pptx](https://github.com/user-attachments/files/35536656/Cebu.Pacific.Simple.Order.Entry.System.pptx)
 
-[View the project slides (PDF)](Presentation.pdf)
 
 ## Author
 
 - Angela Nicole O. Martinez
-
-<img width="1001" height="828" alt="Airline Ticket Ordering app window" src="https://github.com/user-attachments/assets/c503b897-08ee-4bb6-83b9-d15cee531f54" />
