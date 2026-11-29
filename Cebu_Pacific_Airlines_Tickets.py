@@ -1,8 +1,10 @@
-﻿"""
+"""
 Cebu Pacific Airlines Tickets - Airline Ticket Ordering System
 T1012L Computer Programming Concepts 2 (team project)
 
 Enhanced version:
+- Modern flat design: card layout, clickable destination tiles,
+  seat-class toggle, order summary panel
 - Seat class (Economy / Premium / Business) with price multipliers
 - Travel date with validation (today or later)
 - Student / Senior / PWD 20% discount
@@ -30,12 +32,6 @@ from datetime import datetime, date, timedelta
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PRICE_FILE = os.path.join(BASE_DIR, "price_list.csv")
 ORDERS_DIR = os.path.join(BASE_DIR, "orders")
-
-BLUE = "#0078D7"
-DARK_BLUE = "#005A9E"
-YELLOW = "#FFD200"
-LIGHT = "#F4F8FC"
-RED = "#D9342B"
 
 SEAT_CLASSES = {          # class name -> price multiplier
     "Economy": 1.0,
@@ -241,205 +237,313 @@ def build_receipt(order_number, header: OrderHeader, order: OrderLine):
     return "\n".join(out) + "\n"
 
 
-# --- GUI ---
+# --- GUI (modern flat design) ---
+BG = "#F3F6FB"          # app background
+CARD = "#FFFFFF"        # card background
+BORDER = "#E3E8F0"      # card border
+PRIMARY = "#0B63CE"     # main blue
+PRIMARY_DARK = "#084C9E"
+PRIMARY_SOFT = "#E3EEFC"
+ACCENT = "#FFC72C"      # yellow
+ACCENT_DARK = "#F2B200"
+TEXT = "#1B2430"
+MUTED = "#6B7787"
+DANGER = "#E5484D"
+DANGER_DARK = "#C9363B"
+FONT = "Segoe UI"
+
+
 class TicketApp:
     def __init__(self, root):
         self.root = root
         self.order = OrderLine()
+        self.tiles = {}
 
         initialize_ticket_price_list()
         self.products = load_products_from_csv()
 
-        root.title("Cebu Pacific Airlines Tickets Menu")
-        root.geometry("980x760")
-        root.minsize(900, 700)
-        root.configure(bg=BLUE)
+        root.title("Cebu Pacific Airlines Tickets")
+        root.geometry("1120x780")
+        root.minsize(1020, 720)
+        root.configure(bg=BG)
 
         self._style()
         self._build_header()
         self._build_body()
-        self._build_footer()
+        self._build_statusbar()
         self._bind_keys()
+        self.refresh_order_table()
 
         root.protocol("WM_DELETE_WINDOW", self.exit_app)
         if not self.products:
             messagebox.showerror("Price List", "No tickets found in price_list.csv.")
 
-    # ---------- layout ----------
+    # ---------- styles ----------
     def _style(self):
-        style = ttk.Style(self.root)
+        s = ttk.Style(self.root)
         try:
-            style.theme_use("clam")
+            s.theme_use("clam")
         except tk.TclError:
             pass
-        style.configure("Treeview", rowheight=26, font=("Segoe UI", 10))
-        style.configure("Treeview.Heading", font=("Segoe UI", 10, "bold"),
-                        background=DARK_BLUE, foreground="white")
-        style.map("Treeview", background=[("selected", BLUE)])
-        style.map("Treeview.Heading", background=[("active", BLUE)])
-        style.configure("TCombobox", padding=3)
-        style.configure("TLabelframe", background=LIGHT)
-        style.configure("TLabelframe.Label", background=LIGHT,
-                        foreground=DARK_BLUE, font=("Segoe UI", 11, "bold"))
+        s.configure(".", font=(FONT, 10), background=CARD, foreground=TEXT)
 
+        # Buttons
+        def button(name, bg, fg, active, pad=(16, 9), size=10):
+            s.configure(name, background=bg, foreground=fg, borderwidth=0, focusthickness=0,
+                        focuscolor=bg, padding=pad, font=(FONT, size, "bold"),
+                        lightcolor=bg, darkcolor=bg, bordercolor=bg, relief="flat")
+            s.map(name, background=[("pressed", active), ("active", active)],
+                  lightcolor=[("active", active)], darkcolor=[("active", active)],
+                  bordercolor=[("active", active)])
+        button("Primary.TButton", PRIMARY, "white", PRIMARY_DARK)
+        button("Big.TButton", PRIMARY, "white", PRIMARY_DARK, pad=(18, 12), size=12)
+        button("Accent.TButton", ACCENT, TEXT, ACCENT_DARK)
+        button("Danger.TButton", DANGER, "white", DANGER_DARK, pad=(14, 9))
+        button("Ghost.TButton", PRIMARY_SOFT, PRIMARY, "#D2E3FA", pad=(12, 8), size=9)
+        button("Header.TButton", PRIMARY_DARK, "white", "#063B7C", pad=(12, 7), size=9)
+
+        # Inputs
+        field = dict(fieldbackground="#F8FAFD", background="#F8FAFD", bordercolor=BORDER,
+                     lightcolor=BORDER, darkcolor=BORDER, padding=7, foreground=TEXT)
+        s.configure("TEntry", **field)
+        s.map("TEntry", bordercolor=[("focus", PRIMARY)], lightcolor=[("focus", PRIMARY)])
+        s.configure("TCombobox", arrowcolor=MUTED, **field)
+        s.map("TCombobox", fieldbackground=[("readonly", "#F8FAFD")],
+              bordercolor=[("focus", PRIMARY)], lightcolor=[("focus", PRIMARY)],
+              selectbackground=[("readonly", "#F8FAFD")], selectforeground=[("readonly", TEXT)])
+        s.configure("TSpinbox", arrowcolor=MUTED, **field)
+        s.map("TSpinbox", bordercolor=[("focus", PRIMARY)], lightcolor=[("focus", PRIMARY)])
+
+        # Table
+        s.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT,
+                    rowheight=32, borderwidth=0, font=(FONT, 10))
+        s.configure("Treeview.Heading", background="#F1F4F9", foreground=MUTED, relief="flat",
+                    borderwidth=0, padding=(6, 8), font=(FONT, 9, "bold"))
+        s.map("Treeview", background=[("selected", PRIMARY_SOFT)], foreground=[("selected", TEXT)])
+        s.map("Treeview.Heading", background=[("active", "#E8EDF5")])
+        s.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # no outer border
+        s.configure("Vertical.TScrollbar", background="#DDE3EC", troughcolor=CARD,
+                    bordercolor=CARD, arrowcolor=MUTED, lightcolor="#DDE3EC", darkcolor="#DDE3EC")
+
+    # ---------- small builders ----------
+    def card(self, parent, title, subtitle=""):
+        outer = tk.Frame(parent, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
+        head = tk.Frame(outer, bg=CARD)
+        head.pack(fill="x", padx=18, pady=(14, 8))
+        tk.Label(head, text=title, bg=CARD, fg=TEXT, font=(FONT, 12, "bold")).pack(anchor="w")
+        if subtitle:
+            tk.Label(head, text=subtitle, bg=CARD, fg=MUTED, font=(FONT, 9)).pack(anchor="w")
+        body = tk.Frame(outer, bg=CARD)
+        body.pack(fill="both", expand=True, padx=18, pady=(0, 16))
+        return outer, body
+
+    def label(self, parent, text, row, col=0):
+        tk.Label(parent, text=text, bg=CARD, fg=MUTED, font=(FONT, 9, "bold")
+                 ).grid(row=row, column=col, sticky="w", pady=(6, 2))
+
+    def entry(self, parent, row, col=0, **kw):
+        e = ttk.Entry(parent, font=(FONT, 10), **kw)
+        e.grid(row=row, column=col, sticky="ew", padx=(0, 10) if col == 0 else 0)
+        return e
+
+    # ---------- layout ----------
     def _build_header(self):
-        header = tk.Frame(self.root, bg=DARK_BLUE)
-        header.pack(fill="x")
-        tk.Label(header, text="✈  Cebu Pacific Airlines Tickets", font=("Segoe UI", 20, "bold"),
-                 fg=YELLOW, bg=DARK_BLUE).pack(side="left", padx=18, pady=12)
+        bar = tk.Frame(self.root, bg=PRIMARY, height=70)
+        bar.pack(fill="x")
+        left = tk.Frame(bar, bg=PRIMARY)
+        left.pack(side="left", padx=22, pady=12)
+        logo = tk.Label(left, text="✈", bg=ACCENT, fg=PRIMARY_DARK, font=(FONT, 16, "bold"), width=2)
+        logo.pack(side="left", padx=(0, 12), ipady=2)
+        titles = tk.Frame(left, bg=PRIMARY)
+        titles.pack(side="left")
+        tk.Label(titles, text="Cebu Pacific Airlines", bg=PRIMARY, fg="white",
+                 font=(FONT, 16, "bold")).pack(anchor="w")
+        tk.Label(titles, text="Ticket Ordering System", bg=PRIMARY, fg="#CFE0F7",
+                 font=(FONT, 9)).pack(anchor="w")
 
-        info = tk.Frame(header, bg=DARK_BLUE)
-        info.pack(side="right", padx=18)
-        tk.Label(info, text=f"Order Date: {datetime.today().strftime('%Y-%m-%d')}",
-                 font=("Segoe UI", 10, "bold"), fg="white", bg=DARK_BLUE).pack(anchor="e")
+        right = tk.Frame(bar, bg=PRIMARY)
+        right.pack(side="right", padx=22)
+        ttk.Button(right, text="Order History", style="Header.TButton",
+                   command=self.show_history).pack(side="right", padx=(10, 0))
         self.order_no_var = tk.StringVar()
-        tk.Label(info, textvariable=self.order_no_var, font=("Segoe UI", 10, "bold"),
-                 fg="white", bg=DARK_BLUE).pack(anchor="e")
+        for var_text in (None, f"📅  {datetime.today().strftime('%b %d, %Y')}"):
+            pill = tk.Label(right, bg=PRIMARY_DARK, fg="white", font=(FONT, 9, "bold"), padx=12, pady=5)
+            if var_text is None:
+                pill.configure(textvariable=self.order_no_var)
+            else:
+                pill.configure(text=var_text)
+            pill.pack(side="right", padx=(10, 0))
         self.refresh_order_number()
 
     def _build_body(self):
-        body = tk.Frame(self.root, bg=BLUE)
-        body.pack(fill="both", expand=True, padx=14, pady=10)
-        body.columnconfigure(0, weight=1, uniform="col")
-        body.columnconfigure(1, weight=1, uniform="col")
+        body = tk.Frame(self.root, bg=BG)
+        body.pack(fill="both", expand=True, padx=20, pady=16)
+        body.columnconfigure(0, weight=5, uniform="c")
+        body.columnconfigure(1, weight=6, uniform="c")
         body.rowconfigure(1, weight=1)
 
-        # Passenger details
-        pax = ttk.LabelFrame(body, text="Passenger Details", padding=10)
-        pax.grid(row=0, column=0, sticky="nsew", padx=(0, 7), pady=(0, 10))
-        self.entry_name = self._field(pax, "Passenger Name:", 0)
-        self.entry_address = self._field(pax, "Address:", 1)
-        self.entry_contact = self._field(pax, "Contact No (09XXXXXXXXX):", 2)
-
-        tk.Label(pax, text="Discount:", bg=LIGHT).grid(row=3, column=0, sticky="e", pady=3, padx=(0, 6))
+        # --- Left column ---
+        pax_card, pax = self.card(body, "Passenger details", "Who is flying?")
+        pax_card.grid(row=0, column=0, sticky="nsew", padx=(0, 10), pady=(0, 14))
+        pax.columnconfigure(0, weight=1)
+        pax.columnconfigure(1, weight=1)
+        self.label(pax, "FULL NAME", 0)
+        self.entry_name = ttk.Entry(pax, font=(FONT, 10))
+        self.entry_name.grid(row=1, column=0, columnspan=2, sticky="ew")
+        self.label(pax, "ADDRESS", 2)
+        self.entry_address = ttk.Entry(pax, font=(FONT, 10))
+        self.entry_address.grid(row=3, column=0, columnspan=2, sticky="ew")
+        self.label(pax, "CONTACT NO.", 4, 0)
+        self.label(pax, "DISCOUNT", 4, 1)
+        self.entry_contact = self.entry(pax, 5, 0)
         self.discount_var = tk.StringVar(value="None")
         cb_disc = ttk.Combobox(pax, textvariable=self.discount_var, values=list(DISCOUNTS),
-                               state="readonly", width=24)
-        cb_disc.grid(row=3, column=1, sticky="w", pady=3)
+                               state="readonly", font=(FONT, 10))
+        cb_disc.grid(row=5, column=1, sticky="ew")
         cb_disc.bind("<<ComboboxSelected>>", lambda e: self.update_total())
-        tk.Label(pax, text="Valid ID must be shown at check-in.", bg=LIGHT, fg="#555",
-                 font=("Segoe UI", 8)).grid(row=4, column=1, sticky="w")
-        pax.columnconfigure(1, weight=1)
+        tk.Label(pax, text="Format 09XXXXXXXXX · Valid ID needed for discounts", bg=CARD, fg=MUTED,
+                 font=(FONT, 8)).grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
-        # Ticket selection
-        sel = ttk.LabelFrame(body, text="Book a Flight", padding=10)
-        sel.grid(row=0, column=1, sticky="nsew", padx=(7, 0), pady=(0, 10))
+        book_card, book = self.card(body, "Book a flight", "Pick a destination, class and date")
+        book_card.grid(row=1, column=0, sticky="nsew", padx=(0, 10))
+        book.columnconfigure(0, weight=1)
+        book.columnconfigure(1, weight=1)
 
-        tk.Label(sel, text="Destination:", bg=LIGHT).grid(row=0, column=0, sticky="e", pady=3, padx=(0, 6))
-        self.combo_item = ttk.Combobox(sel, values=[p.item_name for p in self.products],
-                                       state="readonly", width=22)
-        self.combo_item.grid(row=0, column=1, sticky="w", pady=3)
-        self.combo_item.bind("<<ComboboxSelected>>", lambda e: self.update_price_preview())
+        # Destination tiles
+        tiles = tk.Frame(book, bg=CARD)
+        tiles.grid(row=0, column=0, columnspan=2, sticky="ew")
+        for i, p in enumerate(self.products):
+            self._tile(tiles, p, i // 2, i % 2)
+        tiles.columnconfigure(0, weight=1)
+        tiles.columnconfigure(1, weight=1)
+        self.dest_var = tk.StringVar()
 
-        tk.Label(sel, text="Seat Class:", bg=LIGHT).grid(row=1, column=0, sticky="e", pady=3, padx=(0, 6))
+        # Seat class segmented control
+        self.label(book, "SEAT CLASS", 1)
+        seg = tk.Frame(book, bg="#EEF2F7", padx=3, pady=3)
+        seg.grid(row=2, column=0, columnspan=2, sticky="ew")
         self.class_var = tk.StringVar(value="Economy")
-        cb_class = ttk.Combobox(sel, textvariable=self.class_var, values=list(SEAT_CLASSES),
-                                state="readonly", width=22)
-        cb_class.grid(row=1, column=1, sticky="w", pady=3)
-        cb_class.bind("<<ComboboxSelected>>", lambda e: self.update_price_preview())
+        for i, name in enumerate(SEAT_CLASSES):
+            rb = tk.Radiobutton(seg, text=name, value=name, variable=self.class_var, indicatoron=0,
+                                bg="#EEF2F7", fg=TEXT, selectcolor=CARD, activebackground="#E2E8F0",
+                                relief="flat", bd=0, offrelief="flat", font=(FONT, 9, "bold"),
+                                pady=6, cursor="hand2", command=self.update_price_preview)
+            rb.grid(row=0, column=i, sticky="ew", padx=1)
+            seg.columnconfigure(i, weight=1)
 
-        tk.Label(sel, text="Travel Date (YYYY-MM-DD):", bg=LIGHT).grid(row=2, column=0, sticky="e", pady=3, padx=(0, 6))
+        self.label(book, "TRAVEL DATE (YYYY-MM-DD)", 3, 0)
+        self.label(book, "PASSENGERS", 3, 1)
         self.date_var = tk.StringVar(value=(date.today() + timedelta(days=7)).strftime("%Y-%m-%d"))
-        self.entry_date = tk.Entry(sel, textvariable=self.date_var, width=25)
-        self.entry_date.grid(row=2, column=1, sticky="w", pady=3)
-
-        tk.Label(sel, text="Quantity:", bg=LIGHT).grid(row=3, column=0, sticky="e", pady=3, padx=(0, 6))
+        self.entry_date = self.entry(book, 4, 0, textvariable=self.date_var)
         self.qty_var = tk.StringVar(value="1")
-        self.spin_qty = tk.Spinbox(sel, from_=1, to=MAX_QTY, textvariable=self.qty_var, width=6,
-                                   command=self.update_price_preview)
-        self.spin_qty.grid(row=3, column=1, sticky="w", pady=3)
+        self.spin_qty = ttk.Spinbox(book, from_=1, to=MAX_QTY, textvariable=self.qty_var,
+                                    font=(FONT, 10), command=self.update_price_preview)
+        self.spin_qty.grid(row=4, column=1, sticky="ew")
         self.qty_var.trace_add("write", lambda *a: self.update_price_preview())
 
-        self.preview_var = tk.StringVar(value="Select a destination")
-        tk.Label(sel, textvariable=self.preview_var, bg=LIGHT, fg=DARK_BLUE,
-                 font=("Segoe UI", 10, "bold")).grid(row=4, column=0, columnspan=2, pady=(6, 4))
+        foot = tk.Frame(book, bg=CARD)
+        foot.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        self.preview_var = tk.StringVar()
+        tk.Label(foot, textvariable=self.preview_var, bg=CARD, fg=PRIMARY,
+                 font=(FONT, 11, "bold")).pack(side="left")
+        ttk.Button(foot, text="＋  Add to order", style="Primary.TButton",
+                   command=self.add_to_order, cursor="hand2").pack(side="right")
 
-        tk.Button(sel, text="Add to Order  (Enter)", bg=YELLOW, font=("Segoe UI", 10, "bold"),
-                  relief="flat", cursor="hand2", command=self.add_to_order
-                  ).grid(row=5, column=0, columnspan=2, sticky="ew", pady=(4, 0))
-        sel.columnconfigure(1, weight=1)
+        # --- Right column: order ---
+        order_card, order = self.card(body, "Your order", "Review tickets before buying")
+        order_card.grid(row=0, column=1, rowspan=2, sticky="nsew", padx=(10, 0))
+        order.rowconfigure(0, weight=1)
+        order.columnconfigure(0, weight=1)
 
-        # Available tickets (menu)
-        menu = ttk.LabelFrame(body, text="Available Tickets  (double-click to pick)", padding=8)
-        menu.grid(row=1, column=0, sticky="nsew", padx=(0, 7))
-        menu_cols = ("No", "Destination", "Economy", "Premium", "Business")
-        self.menu_table = ttk.Treeview(menu, columns=menu_cols, show="headings", height=6)
-        widths = (45, 110, 95, 95, 95)
-        for col, w in zip(menu_cols, widths):
-            self.menu_table.heading(col, text=col)
-            self.menu_table.column(col, width=w, anchor="center")
-        for p in self.products:
-            self.menu_table.insert("", "end", values=(
-                p.item_number, p.item_name,
-                peso(p.price * SEAT_CLASSES["Economy"]),
-                peso(p.price * SEAT_CLASSES["Premium Economy"]),
-                peso(p.price * SEAT_CLASSES["Business"])))
-        self.menu_table.pack(fill="both", expand=True)
-        self.menu_table.bind("<Double-1>", self.pick_from_menu)
+        table_wrap = tk.Frame(order, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
+        table_wrap.grid(row=0, column=0, sticky="nsew")
+        cols = ("Destination", "Class", "Travel", "Qty", "Amount")
+        self.order_table = ttk.Treeview(table_wrap, columns=cols, show="headings", selectmode="extended")
+        widths = (110, 130, 100, 50, 110)
+        anchors = ("w", "w", "center", "center", "e")
+        for col, w, a in zip(cols, widths, anchors):
+            self.order_table.heading(col, text=col.upper(), anchor=a)
+            self.order_table.column(col, width=w, anchor=a, minwidth=40)
+        self.order_table.tag_configure("odd", background="#FAFBFD")
+        sb = ttk.Scrollbar(table_wrap, orient="vertical", command=self.order_table.yview)
+        self.order_table.configure(yscrollcommand=sb.set)
+        self.order_table.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
 
-        # Order table
-        orders = ttk.LabelFrame(body, text="Your Order", padding=8)
-        orders.grid(row=1, column=1, sticky="nsew", padx=(7, 0))
-        cols = ("Destination", "Class", "Travel", "Qty", "Total")
-        self.order_table = ttk.Treeview(orders, columns=cols, show="headings", height=6)
-        widths = (95, 115, 90, 40, 100)
-        for col, w in zip(cols, widths):
-            self.order_table.heading(col, text=col)
-            self.order_table.column(col, width=w, anchor="center")
-        self.order_table.pack(fill="both", expand=True)
+        self.empty_label = tk.Label(table_wrap, text="✈\nNo tickets yet\nPick a destination and click Add to order",
+                                    bg=CARD, fg=MUTED, font=(FONT, 10), justify="center")
 
-        btns = tk.Frame(orders, bg=LIGHT)
-        btns.pack(fill="x", pady=(6, 0))
-        tk.Button(btns, text="Remove Selected (Del)", bg=YELLOW, relief="flat", cursor="hand2",
-                  font=("Segoe UI", 9, "bold"), command=self.remove_selected
-                  ).pack(side="left", expand=True, fill="x", padx=(0, 3))
-        tk.Button(btns, text="Clear Order", bg=YELLOW, relief="flat", cursor="hand2",
-                  font=("Segoe UI", 9, "bold"), command=self.confirm_clear
-                  ).pack(side="left", expand=True, fill="x", padx=(3, 0))
+        actions = tk.Frame(order, bg=CARD)
+        actions.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        ttk.Button(actions, text="Remove selected", style="Ghost.TButton",
+                   command=self.remove_selected, cursor="hand2").pack(side="left")
+        ttk.Button(actions, text="Clear order", style="Ghost.TButton",
+                   command=self.confirm_clear, cursor="hand2").pack(side="left", padx=8)
 
-    def _field(self, parent, label, row):
-        tk.Label(parent, text=label, bg=LIGHT).grid(row=row, column=0, sticky="e", pady=3, padx=(0, 6))
-        entry = tk.Entry(parent, width=32)
-        entry.grid(row=row, column=1, sticky="ew", pady=3)
-        return entry
-
-    def _build_footer(self):
-        footer = tk.Frame(self.root, bg=BLUE)
-        footer.pack(fill="x", padx=14, pady=(0, 6))
-
-        totals = tk.Frame(footer, bg=BLUE)
-        totals.pack(side="left")
+        summary = tk.Frame(order, bg="#F7F9FC", padx=16, pady=12)
+        summary.grid(row=2, column=0, sticky="ew", pady=(14, 0))
+        summary.columnconfigure(1, weight=1)
+        self.tickets_var = tk.StringVar()
         self.subtotal_var = tk.StringVar()
         self.discount_amt_var = tk.StringVar()
+        self.discount_name_var = tk.StringVar(value="Discount")
         self.total_var = tk.StringVar()
-        tk.Label(totals, textvariable=self.subtotal_var, fg="white", bg=BLUE,
-                 font=("Segoe UI", 10)).pack(anchor="w")
-        tk.Label(totals, textvariable=self.discount_amt_var, fg="white", bg=BLUE,
-                 font=("Segoe UI", 10)).pack(anchor="w")
-        tk.Label(totals, textvariable=self.total_var, fg=YELLOW, bg=BLUE,
-                 font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        rows = (("Tickets", self.tickets_var), ("Subtotal", self.subtotal_var))
+        for r, (name, var) in enumerate(rows):
+            tk.Label(summary, text=name, bg="#F7F9FC", fg=MUTED, font=(FONT, 10)).grid(row=r, column=0, sticky="w", pady=1)
+            tk.Label(summary, textvariable=var, bg="#F7F9FC", fg=TEXT, font=(FONT, 10)).grid(row=r, column=1, sticky="e", pady=1)
+        tk.Label(summary, textvariable=self.discount_name_var, bg="#F7F9FC", fg=MUTED,
+                 font=(FONT, 10)).grid(row=2, column=0, sticky="w", pady=1)
+        tk.Label(summary, textvariable=self.discount_amt_var, bg="#F7F9FC", fg="#1E9E5A",
+                 font=(FONT, 10)).grid(row=2, column=1, sticky="e", pady=1)
+        tk.Frame(summary, bg=BORDER, height=1).grid(row=3, column=0, columnspan=2, sticky="ew", pady=8)
+        tk.Label(summary, text="Total", bg="#F7F9FC", fg=TEXT, font=(FONT, 12, "bold")).grid(row=4, column=0, sticky="w")
+        tk.Label(summary, textvariable=self.total_var, bg="#F7F9FC", fg=PRIMARY,
+                 font=(FONT, 20, "bold")).grid(row=4, column=1, sticky="e")
 
-        actions = tk.Frame(footer, bg=BLUE)
-        actions.pack(side="right")
-        tk.Button(actions, text="Order History", bg="white", fg=DARK_BLUE, relief="flat",
-                  font=("Segoe UI", 10, "bold"), cursor="hand2", padx=12, pady=6,
-                  command=self.show_history).pack(side="left", padx=4)
-        tk.Button(actions, text="Buy Ticket", bg=YELLOW, fg=DARK_BLUE, relief="flat",
-                  font=("Segoe UI", 12, "bold"), cursor="hand2", padx=18, pady=6,
-                  command=self.buy_ticket).pack(side="left", padx=4)
-        tk.Button(actions, text="Exit", bg=RED, fg="white", relief="flat",
-                  font=("Segoe UI", 10, "bold"), cursor="hand2", padx=14, pady=6,
-                  command=self.exit_app).pack(side="left", padx=4)
+        bottom = tk.Frame(order, bg=CARD)
+        bottom.grid(row=3, column=0, sticky="ew", pady=(14, 0))
+        ttk.Button(bottom, text="Exit", style="Danger.TButton",
+                   command=self.exit_app, cursor="hand2").pack(side="left")
+        ttk.Button(bottom, text="Buy ticket  →", style="Big.TButton",
+                   command=self.buy_ticket, cursor="hand2").pack(side="right", fill="x", expand=True, padx=(10, 0))
 
-        self.status_var = tk.StringVar(value="Ready.")
-        tk.Label(self.root, textvariable=self.status_var, anchor="w", bg=DARK_BLUE, fg="white",
-                 font=("Segoe UI", 9), padx=10).pack(fill="x", side="bottom")
-        self.update_total()
+        self.update_price_preview()
+
+    def _tile(self, parent, product, row, col):
+        """A clickable destination card."""
+        frame = tk.Frame(parent, bg=CARD, highlightthickness=1, highlightbackground=BORDER,
+                         cursor="hand2", padx=12, pady=8)
+        frame.grid(row=row, column=col, sticky="ew", padx=(0, 8) if col == 0 else (0, 0), pady=(0, 8))
+        name = tk.Label(frame, text=product.item_name, bg=CARD, fg=TEXT, font=(FONT, 11, "bold"), cursor="hand2")
+        name.pack(anchor="w")
+        price = tk.Label(frame, text=f"from {peso(product.price)}", bg=CARD, fg=MUTED, font=(FONT, 9), cursor="hand2")
+        price.pack(anchor="w")
+        widgets = (frame, name, price)
+        self.tiles[product.item_name] = widgets
+
+        def pick(event=None):
+            self.select_destination(product.item_name)
+
+        def hover(on):
+            if self.dest_var.get() != product.item_name:
+                for w in widgets:
+                    w.configure(bg="#F5F8FC" if on else CARD)
+
+        for w in widgets:
+            w.bind("<Button-1>", pick)
+            w.bind("<Enter>", lambda e: hover(True))
+            w.bind("<Leave>", lambda e: hover(False))
+
+    def _build_statusbar(self):
+        self.status_var = tk.StringVar(value="Ready.  Tip: Enter adds a ticket · Ctrl+B buys · Ctrl+H opens history")
+        tk.Label(self.root, textvariable=self.status_var, anchor="w", bg=BG, fg=MUTED,
+                 font=(FONT, 9), padx=22, pady=6).pack(fill="x", side="bottom")
 
     def _bind_keys(self):
         # Enter adds only from the booking fields, Delete only from the order table,
         # so typing in the passenger fields is not affected.
-        for widget in (self.combo_item, self.spin_qty, self.entry_date):
+        for widget in (self.spin_qty, self.entry_date):
             widget.bind("<Return>", lambda e: self.add_to_order())
         self.order_table.bind("<Delete>", lambda e: self.remove_selected())
         self.root.bind("<Control-b>", lambda e: self.buy_ticket())
@@ -451,53 +555,62 @@ class TicketApp:
         self.status_var.set(text)
 
     def refresh_order_number(self):
-        self.order_no_var.set(f"Order Number: {next_order_number()}")
+        self.order_no_var.set(f"#  {next_order_number()}")
+
+    def select_destination(self, name):
+        self.dest_var.set(name)
+        for tile_name, widgets in self.tiles.items():
+            selected = tile_name == name
+            widgets[0].configure(highlightbackground=PRIMARY if selected else BORDER,
+                                 highlightthickness=2 if selected else 1)
+            for w in widgets:
+                w.configure(bg=PRIMARY_SOFT if selected else CARD)
+        self.update_price_preview()
 
     def update_price_preview(self):
-        product = get_product_by_name(self.combo_item.get(), self.products)
+        product = get_product_by_name(self.dest_var.get(), self.products)
         qty = self.qty_var.get()
         if not product:
-            self.preview_var.set("Select a destination")
+            self.preview_var.set("Choose a destination")
             return
         if not qty.isdigit() or not 1 <= int(qty) <= MAX_QTY:
-            self.preview_var.set(f"Quantity must be 1 to {MAX_QTY}")
+            self.preview_var.set(f"Passengers: 1 to {MAX_QTY}")
             return
         unit = product.price * SEAT_CLASSES.get(self.class_var.get(), 1.0)
         self.preview_var.set(f"{qty} × {peso(unit)} = {peso(unit * int(qty))}")
 
     def update_total(self):
         discount = self.discount_var.get()
-        self.subtotal_var.set(f"Subtotal: {peso(self.order.subtotal())}   "
-                              f"({self.order.total_tickets()} ticket/s)")
+        self.tickets_var.set(str(self.order.total_tickets()))
+        self.subtotal_var.set(peso(self.order.subtotal()))
         if DISCOUNTS.get(discount, 0):
-            self.discount_amt_var.set(f"Discount ({discount}): -{peso(self.order.discount_amount(discount))}")
+            self.discount_name_var.set(f"Discount · {discount}")
+            self.discount_amt_var.set(f"−{peso(self.order.discount_amount(discount))}")
         else:
-            self.discount_amt_var.set("Discount: none")
-        self.total_var.set(f"TOTAL: {peso(self.order.total_amount(discount))} PHP")
+            self.discount_name_var.set("Discount")
+            self.discount_amt_var.set("—")
+        self.total_var.set(peso(self.order.total_amount(discount)))
 
     def refresh_order_table(self):
         self.order_table.delete(*self.order_table.get_children())
-        for item in self.order.items:
-            self.order_table.insert("", "end", values=(
+        for i, item in enumerate(self.order.items):
+            self.order_table.insert("", "end", tags=("odd",) if i % 2 else (), values=(
                 item.product.item_name, item.seat_class, item.travel_date,
                 item.quantity, peso(item.line_total)))
+        if self.order.items:
+            self.empty_label.place_forget()
+        else:
+            self.empty_label.place(relx=0.5, rely=0.55, anchor="center")
         self.update_total()
 
-    def pick_from_menu(self, event=None):
-        selected = self.menu_table.focus()
-        if selected:
-            name = self.menu_table.item(selected, "values")[1]
-            self.combo_item.set(name)
-            self.update_price_preview()
-
     def add_to_order(self):
-        product = get_product_by_name(self.combo_item.get(), self.products)
+        product = get_product_by_name(self.dest_var.get(), self.products)
         qty = self.qty_var.get().strip()
         if not product:
-            messagebox.showwarning("Invalid Input", "Please select a destination.")
+            messagebox.showwarning("Invalid Input", "Please choose a destination.")
             return
         if not qty.isdigit() or not 1 <= int(qty) <= MAX_QTY:
-            messagebox.showwarning("Invalid Input", f"Quantity must be a whole number from 1 to {MAX_QTY}.")
+            messagebox.showwarning("Invalid Input", f"Passengers must be a whole number from 1 to {MAX_QTY}.")
             return
         travel = parse_travel_date(self.date_var.get())
         if not travel:
@@ -515,15 +628,14 @@ class TicketApp:
         self.order_table.selection_set(row)
         self.order_table.see(row)
 
-        self.combo_item.set("")
+        self.select_destination("")
         self.qty_var.set("1")
-        self.update_price_preview()
         self.set_status(f"Added {qty} {item.seat_class} ticket/s to {product.item_name}.")
 
     def remove_selected(self):
         selected = self.order_table.selection()
         if not selected:
-            self.set_status("Select a line in Your Order to remove it.")
+            self.set_status("Select a line in Your order to remove it.")
             return
         indexes = sorted((self.order_table.index(i) for i in selected), reverse=True)
         for index in indexes:
@@ -571,7 +683,7 @@ class TicketApp:
             return
         order_number = next_order_number()
         receipt = build_receipt(order_number, header, self.order)
-        self.show_receipt("Review Your Order", receipt,
+        self.show_receipt("Review your order", receipt,
                           on_confirm=lambda: self.save_order(order_number, receipt, header))
 
     def save_order(self, order_number, receipt, header):
@@ -599,60 +711,75 @@ class TicketApp:
         self.set_status(f"Order {order_number} saved.")
 
     # ---------- windows ----------
-    def show_receipt(self, title, text, on_confirm=None):
+    def _window(self, title, size=None):
         win = tk.Toplevel(self.root)
         win.title(title)
-        win.configure(bg=LIGHT)
+        win.configure(bg=BG)
         win.transient(self.root)
-        win.grab_set()
+        if size:
+            win.geometry(size)
+        return win
 
-        box = tk.Text(win, width=62, height=26, font=("Consolas", 10), relief="flat", padx=10, pady=10)
+    def show_receipt(self, title, text, on_confirm=None):
+        win = self._window(title)
+        win.grab_set()
+        tk.Label(win, text=title, bg=BG, fg=TEXT, font=(FONT, 14, "bold")).pack(anchor="w", padx=20, pady=(16, 4))
+
+        paper = tk.Frame(win, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
+        paper.pack(padx=20, pady=8, fill="both", expand=True)
+        box = tk.Text(paper, width=62, height=26, font=("Consolas", 10), relief="flat",
+                      bg=CARD, fg=TEXT, padx=16, pady=14, highlightthickness=0)
         box.insert("1.0", text)
         box.configure(state="disabled")
-        box.pack(padx=12, pady=12, fill="both", expand=True)
+        box.pack(fill="both", expand=True)
 
-        bar = tk.Frame(win, bg=LIGHT)
-        bar.pack(fill="x", padx=12, pady=(0, 12))
+        bar = tk.Frame(win, bg=BG)
+        bar.pack(fill="x", padx=20, pady=(4, 16))
 
         def copy():
             self.root.clipboard_clear()
             self.root.clipboard_append(text)
             self.set_status("Receipt copied to clipboard.")
 
-        tk.Button(bar, text="Copy", relief="flat", bg="white", command=copy).pack(side="left")
+        ttk.Button(bar, text="Copy", style="Ghost.TButton", command=copy).pack(side="left")
         if on_confirm:
             def confirm():
                 win.destroy()
                 on_confirm()
-            tk.Button(bar, text="Confirm Purchase", bg=YELLOW, fg=DARK_BLUE, relief="flat",
-                      font=("Segoe UI", 10, "bold"), padx=12, command=confirm).pack(side="right")
-            tk.Button(bar, text="Back", relief="flat", bg="white", padx=12,
-                      command=win.destroy).pack(side="right", padx=6)
+            ttk.Button(bar, text="Confirm purchase", style="Primary.TButton",
+                       command=confirm).pack(side="right")
+            ttk.Button(bar, text="Back", style="Ghost.TButton",
+                       command=win.destroy).pack(side="right", padx=8)
         else:
-            tk.Button(bar, text="Close", relief="flat", bg="white", padx=12,
-                      command=win.destroy).pack(side="right")
+            ttk.Button(bar, text="Close", style="Ghost.TButton", command=win.destroy).pack(side="right")
 
     def show_history(self):
         os.makedirs(ORDERS_DIR, exist_ok=True)
         files = sorted((f for f in os.listdir(ORDERS_DIR) if f.endswith(".txt")), reverse=True)
 
-        win = tk.Toplevel(self.root)
-        win.title("Order History")
-        win.geometry("760x480")
-        win.configure(bg=LIGHT)
-        win.transient(self.root)
+        win = self._window("Order History", "820x520")
+        tk.Label(win, text="Order history", bg=BG, fg=TEXT, font=(FONT, 14, "bold")
+                 ).pack(anchor="w", padx=20, pady=(16, 0))
+        tk.Label(win, text=f"{len(files)} saved order/s", bg=BG, fg=MUTED, font=(FONT, 9)
+                 ).pack(anchor="w", padx=20, pady=(0, 8))
 
-        left = tk.Frame(win, bg=LIGHT)
-        left.pack(side="left", fill="y", padx=(12, 6), pady=12)
-        tk.Label(left, text=f"{len(files)} saved order/s", bg=LIGHT, fg=DARK_BLUE,
-                 font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        listbox = tk.Listbox(left, width=22, font=("Consolas", 10), activestyle="none")
-        listbox.pack(fill="y", expand=True, pady=(4, 0))
+        content = tk.Frame(win, bg=BG)
+        content.pack(fill="both", expand=True, padx=20, pady=(0, 18))
+
+        left = tk.Frame(content, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
+        left.pack(side="left", fill="y")
+        listbox = tk.Listbox(left, width=20, font=("Consolas", 10), activestyle="none", relief="flat",
+                             bd=0, highlightthickness=0, bg=CARD, fg=TEXT,
+                             selectbackground=PRIMARY_SOFT, selectforeground=TEXT)
+        listbox.pack(fill="y", expand=True, padx=6, pady=6)
         for f in files:
             listbox.insert("end", f.replace(".txt", ""))
 
-        box = tk.Text(win, font=("Consolas", 10), relief="flat", padx=10, pady=10)
-        box.pack(side="left", fill="both", expand=True, padx=(6, 12), pady=12)
+        right = tk.Frame(content, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
+        right.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        box = tk.Text(right, font=("Consolas", 10), relief="flat", bg=CARD, fg=TEXT,
+                      padx=16, pady=14, highlightthickness=0)
+        box.pack(fill="both", expand=True)
         box.insert("1.0", "Select an order on the left to view its receipt."
                    if files else "No orders yet. Buy a ticket to create one.")
         box.configure(state="disabled")
@@ -663,12 +790,12 @@ class TicketApp:
             name = listbox.get(listbox.curselection()[0]) + ".txt"
             try:
                 with open(os.path.join(ORDERS_DIR, name), encoding="utf-8") as f:
-                    content = f.read()
+                    content_text = f.read()
             except (OSError, UnicodeDecodeError) as err:
-                content = f"Could not open {name}:\n{err}"
+                content_text = f"Could not open {name}:\n{err}"
             box.configure(state="normal")
             box.delete("1.0", "end")
-            box.insert("1.0", content)
+            box.insert("1.0", content_text)
             box.configure(state="disabled")
 
         listbox.bind("<<ListboxSelect>>", show)
